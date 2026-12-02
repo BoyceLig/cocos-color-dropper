@@ -1,0 +1,23 @@
+{
+  "package_version": 2,
+  "name": "color-dropper",
+  "version": "1.0.0",
+  "author": "FoolishBird",
+  "editor": ">=3.8.0",
+  "description": "在 Cocos 颜色选择器的 Hex Color 输入框旁添加吸管取色",
+  "main": "./main.js",
+  "contributions": {
+    "menu": [
+      {
+        "path": "Extension",
+        "label": "吸管取色：重新注入",
+        "message": "refresh-inject"
+      }
+    ],
+    "messages": {
+      "refresh-inject": {
+        "methods": ["refreshInject"]
+      }
+    }
+  }
+}
