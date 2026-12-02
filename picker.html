@@ -117,6 +117,7 @@
 
             var params = new URLSearchParams(location.search);
             var port = params.get('port') || '';
+            var displayId = params.get('displayId') || '';
             var shot = document.getElementById('shot');
             var zoom = document.getElementById('zoom');
             var zoomCtx = zoom.getContext('2d');
@@ -233,7 +234,8 @@
             if (!port) {
                 showError('缺少取色服务端口参数');
             } else {
-                shot.src = 'http://127.0.0.1:' + port + '/shot?t=' + Date.now();
+                shot.src = 'http://127.0.0.1:' + port + '/shot?displayId=' +
+                    encodeURIComponent(displayId) + '&t=' + Date.now();
             }
 
             window.addEventListener('mousemove', onMove);

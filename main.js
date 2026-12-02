@@ -19,10 +19,10 @@ const REINJECT_INTERVAL = 5000;
 
 let server = null;
 let port = 0;
-let pickerWin = null;
+const pickerWindows = new Set();
 let pendingRes = null;
 let pendingTimer = null;
-let lastShot = null;
+let lastShots = new Map();
 let reinjectTimer = null;
 
 let electronWarned = false;
@@ -77,13 +77,15 @@ async function onRequest(req, res) {
     setCors(res);
 
     if (url.pathname === '/shot') {
-        if (!lastShot) {
+        const displayId = url.searchParams.get('displayId') || '';
+        const shot = lastShots.get(displayId);
+        if (!shot) {
             res.statusCode = 404;
             res.end('no shot');
             return;
         }
         res.setHeader('Content-Type', 'image/png');
-        res.end(lastShot);
+        res.end(shot);
         return;
     }
 
@@ -93,10 +95,21 @@ async function onRequest(req, res) {
             res.end(JSON.stringify({ error: '正在取色中' }));
             return;
         }
-        const shot = await captureScreen();
-        lastShot = shot.png;
-        openPicker(shot.display);
         pendingRes = res;
+        try {
+            const captures = await captureScreens();
+            lastShots = new Map(captures.map(({ display, png }) => [String(display.id), png]));
+            for (const capture of captures) openPicker(capture.display);
+        } catch (error) {
+            const windows = Array.from(pickerWindows);
+            pickerWindows.clear();
+            lastShots.clear();
+            pendingRes = null;
+            for (const win of windows) {
+                if (!win.isDestroyed()) win.close();
+            }
+            throw error;
+        }
         pendingTimer = setTimeout(() => finishPick(null), PICK_TIMEOUT);
         return;
     }
@@ -114,29 +127,35 @@ async function onRequest(req, res) {
 
 // ---------------- 抓屏与取色窗口 ----------------
 
-async function captureScreen() {
+async function captureScreens() {
     const el = electron();
     if (!el) throw new Error('无法访问 Electron');
     const { desktopCapturer, screen } = el;
-    const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-    const scale = display.scaleFactor || 1;
-    const thumbnailSize = {
-        width: Math.round(display.size.width * scale),
-        height: Math.round(display.size.height * scale),
-    };
-    const sources = await desktopCapturer.getSources({
-        types: ['screen'],
-        thumbnailSize,
-        fetchWindowIcons: false,
-    });
-    let source = sources.find((item) => String(item.display_id) === String(display.id));
-    if (!source) {
-        const displays = screen.getAllDisplays();
-        const index = displays.findIndex((item) => item.id === display.id);
-        source = sources[index] || sources[0];
+
+    const displays = screen.getAllDisplays();
+    if (!displays.length) throw new Error('未检测到可取色的显示器');
+
+    const captures = [];
+    for (let index = 0; index < displays.length; index++) {
+        const display = displays[index];
+        const scale = display.scaleFactor || 1;
+        const thumbnailSize = {
+            width: Math.max(1, Math.round(display.size.width * scale)),
+            height: Math.max(1, Math.round(display.size.height * scale)),
+        };
+        // Capture at this display's native pixel size. Calling once per display
+        // supports mixed resolutions and scale factors without stretching one
+        // monitor's screenshot over another monitor's viewport.
+        const sources = await desktopCapturer.getSources({
+            types: ['screen'],
+            thumbnailSize,
+            fetchWindowIcons: false,
+        });
+        const source = sources.find((item) => String(item.display_id) === String(display.id)) || sources[index];
+        if (!source) throw new Error('未获取到显示器画面：' + display.id);
+        captures.push({ display, png: source.thumbnail.toPNG() });
     }
-    if (!source) throw new Error('未获取到屏幕画面');
-    return { display, png: source.thumbnail.toPNG() };
+    return captures;
 }
 
 function openPicker(display) {
@@ -166,17 +185,18 @@ function openPicker(display) {
         },
     });
     win.setAlwaysOnTop(true, 'screen-saver');
-    win.loadFile(path.join(__dirname, 'picker.html'), { query: { port: String(port) } });
+    pickerWindows.add(win);
     win.once('ready-to-show', () => {
         if (!win.isDestroyed()) win.show();
     });
     win.on('closed', () => {
-        if (pickerWin === win) {
-            pickerWin = null;
+        if (pickerWindows.has(win)) {
             finishPick(null);
         }
     });
-    pickerWin = win;
+    win.loadFile(path.join(__dirname, 'picker.html'), {
+        query: { port: String(port), displayId: String(display.id) },
+    });
 }
 
 function finishPick(color) {
@@ -187,13 +207,15 @@ function finishPick(color) {
     const res = pendingRes;
     pendingRes = null;
 
-    const win = pickerWin;
-    pickerWin = null;
-    if (win && !win.isDestroyed()) {
+    const windows = Array.from(pickerWindows);
+    pickerWindows.clear();
+    for (const win of windows) {
+        if (win.isDestroyed()) continue;
         try {
             win.close();
         } catch (ignored) { /* 忽略关闭异常 */ }
     }
+    lastShots.clear();
 
     if (res) {
         try {
@@ -242,7 +264,7 @@ function injectAll(refreshSource) {
     const code = buildInjectCode(refreshSource);
     const windows = el.BrowserWindow.getAllWindows();
     for (const win of windows) {
-        if (win.isDestroyed() || win === pickerWin) continue;
+        if (win.isDestroyed() || pickerWindows.has(win)) continue;
         let wc;
         try {
             wc = win.webContents;
@@ -288,7 +310,7 @@ exports.unload = function unload() {
     const el = electron();
     if (!el) return;
     for (const win of el.BrowserWindow.getAllWindows()) {
-        if (win.isDestroyed() || !isEditorWindow(win)) continue;
+        if (win.isDestroyed() || pickerWindows.has(win) || !isEditorWindow(win)) continue;
         let frames = [];
         try {
             frames = collectFrames(win.webContents.mainFrame, []);
