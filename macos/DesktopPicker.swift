@@ -295,8 +295,13 @@ private final class PickerController: NSObject, NSApplicationDelegate {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("com.boycelig.color-dropper.lock").path
         lockDescriptor = Darwin.open(file, O_CREAT | O_RDWR | O_CLOEXEC, S_IRUSR | S_IWUSR)
         guard lockDescriptor >= 0 else { throw PickerFailure("无法创建取色会话锁") }
-        guard Darwin.flock(lockDescriptor, LOCK_EX | LOCK_NB) == 0 else {
-            let busy = errno == EWOULDBLOCK
+        var lock = Darwin.flock()
+        lock.l_type = Int16(F_WRLCK)
+        lock.l_whence = Int16(SEEK_SET)
+        lock.l_start = 0
+        lock.l_len = 0
+        guard Darwin.fcntl(lockDescriptor, F_SETLK, &lock) == 0 else {
+            let busy = errno == EACCES || errno == EAGAIN
             Darwin.close(lockDescriptor)
             lockDescriptor = -1
             throw PickerFailure(busy ? "已有取色操作" : "无法锁定取色会话")
