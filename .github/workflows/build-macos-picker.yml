@@ -1,0 +1,67 @@
+name: Build macOS picker
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - macos/VERSION
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-picker-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      build: ${{ steps.gate.outputs.build }}
+      version: ${{ steps.gate.outputs.version }}
+      source_sha: ${{ steps.gate.outputs.source_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check requested version against committed app
+        id: gate
+        run: python3 -I macos/ci.py gate
+
+  build:
+    needs: version
+    if: needs.version.outputs.build == 'true'
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      MAC_VERSION: ${{ needs.version.outputs.version }}
+      BUILD_SOURCE: ${{ needs.version.outputs.source_sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.source_sha }}
+          fetch-depth: 0
+      - name: Build and verify Universal app
+        run: bash macos/build.sh "$RUNNER_TEMP/DesktopPicker.app"
+      - name: Archive app with executable permissions
+        run: |
+          ditto -c -k --keepParent "$RUNNER_TEMP/DesktopPicker.app" "$RUNNER_TEMP/DesktopPicker-macos-$MAC_VERSION.zip"
+      - name: Save app before publishing
+        uses: actions/upload-artifact@v4
+        with:
+          name: DesktopPicker-macos-${{ needs.version.outputs.version }}
+          path: ${{ runner.temp }}/DesktopPicker-macos-${{ needs.version.outputs.version }}.zip
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+      - name: Commit app to fixed repository location
+        run: |
+          python3 -I macos/ci.py publish "$RUNNER_TEMP/DesktopPicker.app" \
+            --version "$MAC_VERSION" --source "$BUILD_SOURCE" --branch main

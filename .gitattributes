@@ -1,0 +1,3 @@
+/DesktopPicker.app/** -text
+/macos/*.sh text eol=lf
+/macos/VERSION text eol=lf

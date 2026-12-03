@@ -69,33 +69,67 @@
     }
 
     var picking = false;
+    var disposed = false;
+    var rendererPicker = null;
+    var eyeDropperController = null;
+    var MAC_UNAVAILABLE = 'COLOR_DROPPER_MAC_NATIVE_UNAVAILABLE';
 
-    async function pickWindowsPixel() {
+    async function pickNativePixel() {
         try {
             return await Editor.Message.request('color-dropper', 'pick-pixel');
         } catch (error) {
-            if (!String(error.message || error).includes('Message does not exist: color-dropper - pick-pixel')) throw error;
+            if (disposed) return '';
+            if (String(error.message || error) !== 'Message does not exist: color-dropper - pick-pixel') throw error;
             // A running Creator session can still have the earlier message registry.
             const path = require('path');
-            const picker = require(path.join(Editor.Project.path, 'extensions', 'color-dropper', 'native-picker.js'));
-            return picker.pickPixel();
+            rendererPicker = require(path.join(Editor.Project.path, 'extensions', 'color-dropper', 'native-picker.js'));
+            return rendererPicker.pickPixel();
+        }
+    }
+
+    async function pickEyeDropperPixel() {
+        if (disposed) return '';
+        eyeDropperController = typeof window.AbortController === 'function' ? new window.AbortController() : null;
+        try {
+            const dropper = new window.EyeDropper();
+            const result = await (eyeDropperController
+                ? dropper.open({ signal: eyeDropperController.signal })
+                : dropper.open());
+            return result.sRGBHex;
+        } finally {
+            eyeDropperController = null;
         }
     }
 
     async function pick(el, button) {
-        if (picking) return;
-        const windows = /Windows/i.test(navigator.userAgent);
-        if (!windows && typeof window.EyeDropper !== 'function') {
+        if (picking || disposed) return;
+        var windows = /Windows/i.test(navigator.userAgent);
+        var mac = /Macintosh|Mac OS X/i.test(navigator.userAgent);
+        var hasEyeDropper = typeof window.EyeDropper === 'function';
+        if (!windows && !mac && !hasEyeDropper) {
             toast('当前编辑器窗口不支持原生吸管');
             return;
         }
         picking = true;
         button.setAttribute('aria-busy', 'true');
         try {
-            const sRGBHex = windows
-                ? await pickWindowsPixel()
-                : (await new window.EyeDropper().open()).sRGBHex;
-            if (!sRGBHex) return;
+            let sRGBHex;
+            if (windows || mac) {
+                try {
+                    sRGBHex = await pickNativePixel();
+                } catch (error) {
+                    if (disposed) return;
+                    if (!mac || String(error.message || error) !== MAC_UNAVAILABLE) throw error;
+                    if (!hasEyeDropper) {
+                        toast('原生吸管需要 macOS 12.3 或更高版本，请先在 Mac 上运行 macos/build.sh 构建 DesktopPicker.app');
+                        return;
+                    }
+                    sRGBHex = await pickEyeDropperPixel();
+                }
+            } else {
+                sRGBHex = await pickEyeDropperPixel();
+            }
+            if (disposed || !sRGBHex) return;
             if (!el.isConnected || !isUsable(el)) {
                 toast('颜色属性已失效');
                 return;
@@ -109,11 +143,11 @@
             }
             toast('已取色 ' + sRGBHex);
         } catch (error) {
-            if (error.name !== 'AbortError') toast('取色失败：' + error.message);
+            if (!disposed && error.name !== 'AbortError') toast('取色失败：' + error.message);
         } finally {
             picking = false;
             button.removeAttribute('aria-busy');
-            scheduleScan();
+            if (!disposed) scheduleScan();
         }
     }
 
@@ -220,7 +254,7 @@
     }
 
     function scan() {
-        if (picking || !window[KEY]) return;
+        if (disposed || picking || !window[KEY]) return;
         var roots = [document];
         for (var rootIndex = 0; rootIndex < roots.length; rootIndex++) {
             var root = roots[rootIndex];
@@ -247,7 +281,7 @@
     // ---------------- 监听与清理 ----------------
 
     function scheduleScan() {
-        if (picking || scanScheduled) return;
+        if (disposed || picking || scanScheduled) return;
         scanScheduled = true;
         var run = function () {
             scanScheduled = false;
@@ -260,6 +294,17 @@
     var timer = setInterval(scan, 1200);
 
     window.__cdsOff = function () {
+        disposed = true;
+        if (rendererPicker) {
+            try {
+                rendererPicker.cancel();
+            } catch (error) { /* 清理旧会话时继续移除监听与按钮。 */ }
+            rendererPicker = null;
+        }
+        if (eyeDropperController) {
+            eyeDropperController.abort();
+            eyeDropperController = null;
+        }
         clearInterval(timer);
         for (var observerIndex = 0; observerIndex < observers.length; observerIndex++) {
             observers[observerIndex].disconnect();
