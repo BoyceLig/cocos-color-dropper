@@ -4,7 +4,7 @@
 
 当前插件版本为 **1.2.0**，声明支持 Cocos Creator 3.8.0 及以上版本。
 
-> **macOS 尚未验证**：目前尚未完成 Mac 编译与实机取色测试，仓库暂未附带 `DesktopPicker.app` 成品。使用中遇到问题，请及时[提交 Issue](https://github.com/BoyceLig/cocos-color-dropper/issues/new)。
+> **macOS 尚未实机验证**：插件已附带 `DesktopPicker.app`，要求 macOS 12.3+，支持 Intel 和 Apple Silicon；实际取色与权限处理仍需在 Mac 上验证。使用中遇到问题，请及时[提交 Issue](https://github.com/BoyceLig/cocos-color-dropper/issues/new)。
 
 ## 颜色行直接取色
 
@@ -20,7 +20,7 @@
 - Windows 默认使用随附的原生程序，支持编辑器内外及跨显示器取色。
 - 原生取色左键确认，右键或 `Esc` 取消，结束后恢复普通鼠标操作。
 - 确认后更新 RGB 并保留原有透明度；取消不修改颜色。
-- 新增 macOS 12.3+ 原生取色源码与 GitHub Actions 自动构建，目标覆盖 Intel 和 Apple Silicon，实际效果仍需 Mac 验证。
+- 新增 macOS 12.3+ 原生取色程序，已随插件提供，支持 Intel 和 Apple Silicon，实际效果仍需 Mac 验证。
 
 ## 当前截图与取色逻辑
 
@@ -39,11 +39,11 @@ macOS 12.3+ 安装原生 `.app` 后优先使用它；仅程序缺失或系统版
 
 也可以从编辑器顶部菜单 **扩展 → 吸管取色：重新注入** 刷新属性检查器按钮。
 
-Mac 原生程序使用独立的 `macos/VERSION`：将版本变更提交并推送到 `main` 后，GitHub Actions 先检查是否需要构建，成功后把完整的 `DesktopPicker.app` 提交到仓库根目录，并提供 ZIP 下载。普通提交不启动 Mac 编译，详细流程见 [README](../README.md)。
+Mac 原生取色程序已随插件提供。更新或复制插件时，请保留完整的 `DesktopPicker.app`；首次使用需要屏幕录制授权，具体使用注意见 [README](../README.md)。
 
 ## 项目地址与问题反馈
 
 - [GitHub：Cocos Color Dropper](https://github.com/BoyceLig/cocos-color-dropper)
 - [查看 Issues](https://github.com/BoyceLig/cocos-color-dropper/issues) / [提交 Issue](https://github.com/BoyceLig/cocos-color-dropper/issues/new)
 
-遇到取色、权限、跨屏或颜色回写问题，请及时反馈，并附操作系统、Creator 和插件版本、显示器数量及缩放比例、复现步骤与报错。Mac 编译、权限和实机取色尚未验证，欢迎提供实际测试结果。
+遇到取色、权限、跨屏或颜色回写问题，请及时反馈，并附操作系统、Creator 和插件版本、显示器数量及缩放比例、复现步骤与报错。Mac 权限和实机取色尚未验证，欢迎提供实际测试结果。
