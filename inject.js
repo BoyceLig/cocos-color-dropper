@@ -4,7 +4,6 @@
     var KEY = '__COCOS_COLOR_DROPPER__';
     if (window[KEY]) return;
 
-    var PORT = __CDS_PORT__;
     var BTN_CLASS = 'cds-dropper-btn';
     var STYLE_ID = 'cds-dropper-style';
     var TOAST_CLASS = 'cds-dropper-toast';
@@ -50,99 +49,72 @@
     // ---------------- 颜色解析 ----------------
 
     function readAlpha(value) {
-        var match = /^\s*\[(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\]\s*$/.exec(value);
+        // Cocos ui-color 的 property value 格式："r,g,b,a"（逗号分隔）
+        var match = /^\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*$/.exec(value);
+        if (match) return Math.max(0, Math.min(255, parseInt(match[4], 10)));
+        // Cocos attribute 格式：[r,g,b,a]（方括号）
+        match = /^\s*\[(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([\d.]+)\s*\]\s*$/.exec(value);
         if (match) return Math.max(0, Math.min(255, Math.round(parseFloat(match[4]))));
+        // rgba() 格式
         match = /rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*,\s*([\d.]+)\s*\)/i.exec(value);
         if (match) {
             var alpha = parseFloat(match[1]);
             if (alpha <= 1) alpha *= 255;
             return Math.max(0, Math.min(255, Math.round(alpha)));
         }
+        // #RRGGBBAA 格式
         match = /^#([0-9a-f]{8})$/i.exec(value);
         if (match) return parseInt(match[1].substr(6, 2), 16);
         return null;
     }
 
-    function toHex(r, g, b) {
-        return '#' + [r, g, b].map(function (n) {
-            var s = n.toString(16).toUpperCase();
-            return s.length === 1 ? '0' + s : s;
-        }).join('');
-    }
+    var picking = false;
 
-    function dispatchOn(el, type) {
-        var event;
+    async function pickWindowsPixel() {
         try {
-            event = new CustomEvent(type, { bubbles: true, cancelable: true, composed: true });
+            return await Editor.Message.request('color-dropper', 'pick-pixel');
         } catch (error) {
-            event = document.createEvent('CustomEvent');
-            event.initCustomEvent(type, true, true, null);
+            if (!String(error.message || error).includes('Message does not exist: color-dropper - pick-pixel')) throw error;
+            // A running Creator session can still have the earlier message registry.
+            const path = require('path');
+            const picker = require(path.join(Editor.Project.path, 'extensions', 'color-dropper', 'native-picker.js'));
+            return picker.pickPixel();
         }
-        el.dispatchEvent(event);
     }
 
-    function applyColor(el, hex) {
-        var previous = '';
-        try {
-            previous = String(el.value || '');
-        } catch (error) { /* 忽略读取异常 */ }
-
-        var alpha = readAlpha(previous);
-        var next = hex;
-        if (alpha !== null) {
-            next = '[' + parseInt(hex.substr(1, 2), 16) + ',' +
-                parseInt(hex.substr(3, 2), 16) + ',' +
-                parseInt(hex.substr(5, 2), 16) + ',' + alpha + ']';
-        }
-
-        try {
-            el.value = next;
-        } catch (error) { /* 忽略赋值异常 */ }
-        try {
-            el.setAttribute('value', next);
-        } catch (error) { /* 忽略属性异常 */ }
-
-        // `change-dump` and `confirm-dump` are the Inspector's native edit
-        // events. They set the serialized property inside a scene undo
-        // recording, so Ctrl+Z restores the value from before the pick.
-        dispatchOn(el, 'change-dump');
-        dispatchOn(el, 'confirm-dump');
-    }
-
-    // ---------------- 取色 ----------------
-
-    function pick(el, button) {
-        if (!PORT) {
-            toast('吸管服务未就绪');
+    async function pick(el, button) {
+        if (picking) return;
+        const windows = /Windows/i.test(navigator.userAgent);
+        if (!windows && typeof window.EyeDropper !== 'function') {
+            toast('当前编辑器窗口不支持原生吸管');
             return;
         }
-        if (button) button.setAttribute('aria-busy', 'true');
-        var notice = toast('正在截取屏幕… 左键取色，Esc 取消', true);
-        fetch('http://127.0.0.1:' + PORT + '/pick', { cache: 'no-store' })
-            .then(function (response) {
-                if (response.status === 409) throw new Error('已有取色窗口');
-                if (!response.ok) throw new Error('HTTP ' + response.status);
-                return response.json();
-            })
-            .then(function (data) {
-                if (data && data.color) {
-                    if (el && el.isConnected) {
-                        applyColor(el, data.color);
-                        toast('已取色 ' + data.color + ' · Ctrl+Z 撤销');
-                    } else {
-                        toast('取色已完成，但颜色属性已失效');
-                    }
-                } else {
-                    toast('已取消');
-                }
-            })
-            .catch(function (error) {
-                toast('取色失败：' + (error && error.message ? error.message : error));
-            })
-            .then(function () {
-                if (notice && notice.parentNode) notice.parentNode.removeChild(notice);
-                if (button) button.removeAttribute('aria-busy');
-            });
+        picking = true;
+        button.setAttribute('aria-busy', 'true');
+        try {
+            const sRGBHex = windows
+                ? await pickWindowsPixel()
+                : (await new window.EyeDropper().open()).sRGBHex;
+            if (!sRGBHex) return;
+            if (!el.isConnected || !isUsable(el)) {
+                toast('颜色属性已失效');
+                return;
+            }
+            const alpha = readAlpha(String(el.value));
+            const rgba = [1, 3, 5].map(index => parseInt(sRGBHex.slice(index, index + 2), 16));
+            rgba.push(alpha === null ? 255 : alpha);
+            el.setAttribute('value', JSON.stringify(rgba));
+            for (const type of ['change', 'confirm']) {
+                el.dispatchEvent(new CustomEvent(type, { bubbles: true, composed: true }));
+            }
+            toast('已取色 ' + sRGBHex);
+        } catch (error) {
+            if (error.name !== 'AbortError') toast('取色失败：' + error.message);
+        } finally {
+            picking = false;
+            button.removeAttribute('aria-busy');
+            scheduleScan();
+        }
     }
 
     // ---------------- 挂按钮 ----------------
@@ -248,6 +220,7 @@
     }
 
     function scan() {
+        if (picking || !window[KEY]) return;
         var roots = [document];
         for (var rootIndex = 0; rootIndex < roots.length; rootIndex++) {
             var root = roots[rootIndex];
@@ -274,7 +247,7 @@
     // ---------------- 监听与清理 ----------------
 
     function scheduleScan() {
-        if (scanScheduled) return;
+        if (picking || scanScheduled) return;
         scanScheduled = true;
         var run = function () {
             scanScheduled = false;
