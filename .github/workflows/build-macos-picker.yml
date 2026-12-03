@@ -24,7 +24,7 @@ jobs:
       version: ${{ steps.gate.outputs.version }}
       source_sha: ${{ steps.gate.outputs.source_sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: main
           fetch-depth: 0
@@ -44,7 +44,7 @@ jobs:
       MAC_VERSION: ${{ needs.version.outputs.version }}
       BUILD_SOURCE: ${{ needs.version.outputs.source_sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ needs.version.outputs.source_sha }}
           fetch-depth: 0
@@ -54,7 +54,7 @@ jobs:
         run: |
           ditto -c -k --keepParent "$RUNNER_TEMP/DesktopPicker.app" "$RUNNER_TEMP/DesktopPicker-macos-$MAC_VERSION.zip"
       - name: Save app before publishing
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: DesktopPicker-macos-${{ needs.version.outputs.version }}
           path: ${{ runner.temp }}/DesktopPicker-macos-${{ needs.version.outputs.version }}.zip
