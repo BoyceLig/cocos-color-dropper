@@ -2,7 +2,7 @@
 
 为 Cocos Creator 属性检查器中的颜色控件添加屏幕吸管。Windows 版使用吸管笔形的系统光标，笔尖指向的像素就是取色位置。
 
-![颜色控件右侧的吸管按钮](docs/screenshots/color-row.png)
+![颜色控件右侧的吸管按钮](docs/screenshots/inspector-color-1.1.png)
 
 ## 安装与更新
 
@@ -15,6 +15,8 @@
 1. 在属性检查器中找到要修改的颜色，点击颜色控件右侧的吸管。
 2. 在 Windows 桌面上移动笔尖，指向目标像素，单击左键确认。按 Esc 或单击右键可取消。
 3. 取色会更新该属性的 RGB，并保留原有透明度。
+
+![Windows 吸管笔尖指向场景中的蓝色气球](docs/screenshots/pipette-1.1.png)
 
 其他桌面平台通过编辑器内置的 EyeDropper 取色，需要当前编辑器窗口支持该 API。
 
